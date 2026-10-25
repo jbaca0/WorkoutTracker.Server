@@ -20,6 +20,7 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser>
     public DbSet<WorkoutPlan> WorkoutPlans { get; set; }
     public DbSet<WorkoutPlanDay> WorkoutPlanDays { get; set; }
     public DbSet<ExerciseGoal> ExerciseGoals { get; set; }
+    public DbSet<Feedback> Feedbacks { get; set; }
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) :
         base(options)
@@ -98,5 +99,49 @@ public class ApplicationDbContext : IdentityDbContext<IdentityUser>
             .WithMany()
             .HasForeignKey(g => g.ExerciseInfoId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Entity<Feedback>()
+            .Property(f => f.CreatedAt)
+            .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+        builder.Entity<Feedback>()
+            .Property(f => f.Body)
+            .HasMaxLength(Feedback.MaxBodyLength)
+            .IsRequired();
+
+        builder.Entity<Feedback>()
+            .Property(f => f.Screen)
+            .HasMaxLength(Feedback.MaxContextFieldLength);
+
+        builder.Entity<Feedback>()
+            .Property(f => f.AppVersion)
+            .HasMaxLength(Feedback.MaxContextFieldLength);
+
+        builder.Entity<Feedback>()
+            .Property(f => f.Platform)
+            .HasMaxLength(Feedback.MaxContextFieldLength);
+
+        builder.Entity<Feedback>()
+            .Property(f => f.OsVersion)
+            .HasMaxLength(Feedback.MaxContextFieldLength);
+
+        builder.Entity<Feedback>()
+            .Property(f => f.ContextJson)
+            .HasMaxLength(Feedback.MaxContextJsonLength);
+
+        builder.Entity<Feedback>()
+            .Property(f => f.Type)
+            .HasConversion<int>();
+
+        builder.Entity<Feedback>()
+            .Property(f => f.Status)
+            .HasConversion<int>()
+            .HasDefaultValue(FeedbackStatus.New);
+
+        builder.Entity<Feedback>()
+            .HasIndex(f => f.Status);
+
+        builder.Entity<Feedback>()
+            .HasIndex(f => new { f.Screen, f.Type });
     }
 }

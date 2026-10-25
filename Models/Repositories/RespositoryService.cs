@@ -13,6 +13,7 @@ public static class RespositoryService
         services.AddScoped<WorkoutTemplateRepository>();
         services.AddScoped<WorkoutPlanRepository>();
         services.AddScoped<ExerciseGoalRepository>();
+        services.AddScoped<FeedbackRepository>();
 
         return services;
     }
