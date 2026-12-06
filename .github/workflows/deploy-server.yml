@@ -1,0 +1,127 @@
+# Build once, deploy many.
+#
+# A push to master builds and tests a single artifact, deploys that exact
+# artifact to dev automatically, then waits for a manual approval before
+# deploying the SAME artifact to production. Nothing is ever rebuilt between
+# environments, so what gets approved is bit-for-bit what was verified in dev.
+#
+# Per-environment configuration lives in the GitHub Environments named below
+# (Settings -> Environments), not in this file. See DEPLOYMENT.md.
+
+name: Deploy Server
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.x'
+
+      - name: Restore
+        run: dotnet restore WorkoutTracker.Server.sln
+
+      - name: Build
+        run: dotnet build WorkoutTracker.Server.sln --configuration Release --no-restore
+
+      # The deploy gate. A red suite blocks both environments.
+      - name: Test
+        run: dotnet test WorkoutTracker.Server.sln --configuration Release --no-build
+
+      - name: Publish
+        run: dotnet publish WorkoutTracker.Server.csproj --configuration Release --output ./publish
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: ./publish
+          retention-days: 14
+
+  deploy-dev:
+    name: Deploy to dev
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: dev
+      url: ${{ vars.APP_URL }}
+    # Supersede an older dev deploy rather than racing it.
+    concurrency:
+      group: deploy-server-dev
+      cancel-in-progress: true
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: server
+          path: ./publish
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          package: ./publish
+
+  deploy-prod:
+    name: Deploy to production
+    # Production is unreachable unless dev deployed cleanly first.
+    needs: deploy-dev
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # Required reviewers on this environment are what pause the job for
+    # approval. Add a deployment branch policy limiting it to master.
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    # Never cancel a production deploy; queue behind one already running.
+    concurrency:
+      group: deploy-server-prod
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Download artifact
+        # The same artifact the build job produced and dev ran.
+        uses: actions/download-artifact@v4
+        with:
+          name: server
+          path: ./publish
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          package: ./publish
