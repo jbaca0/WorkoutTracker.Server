@@ -1,0 +1,22 @@
+# One grouped pull request a month for each kind of dependency.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: nuget
+    directories: [/, /WorkoutTracker.Server.Tests]
+    schedule:
+      interval: monthly
+    groups:
+      nuget:
+        patterns: ['*']
+    # Major versions of the Microsoft packages go with a .NET upgrade, done by hand.
+    ignore:
+      - dependency-name: 'Microsoft.*'
+        update-types: ['version-update:semver-major']

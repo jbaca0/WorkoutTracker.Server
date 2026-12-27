@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_id: ${{ steps.find.outputs.run_id }}
+      commit: ${{ steps.find.outputs.commit }}
     steps:
       - name: Find the run and confirm it reached dev
         id: find
@@ -59,6 +60,7 @@ jobs:
           fi
 
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "commit=$(gh api "repos/$REPO/actions/runs/$run_id" --jq .head_sha)" >> "$GITHUB_OUTPUT"
           gh api "repos/$REPO/actions/runs/$run_id" \
             --jq '"Releasing [run #\(.run_number)](\(.html_url)), commit `\(.head_sha[0:7])`"' >> "$GITHUB_STEP_SUMMARY"
 
@@ -88,7 +90,21 @@ jobs:
           app-name: ${{ vars.PROD_AZURE_WEBAPP_NAME }}
           package: ./publish
 
-      - name: Check that production is up
+      # A deploy can succeed while the app fails to start or the old version is still
+      # answering, so wait until the app reports the commit that was just deployed.
+      - name: Check that production runs this commit
         env:
           APP_URL: ${{ vars.PROD_APP_URL }}
-        run: curl --fail --silent --show-error --max-time 60 --retry 8 --retry-delay 10 --retry-all-errors "$APP_URL/monitoring/status"
+          EXPECTED: ${{ needs.check.outputs.commit }}
+        run: |
+          for attempt in $(seq 15); do
+            commit=$(curl -sf --max-time 60 "$APP_URL/monitoring/status" | jq -r '.commit // "none"') || commit=""
+            if [ "$commit" = "$EXPECTED" ]; then
+              echo "Production is running $commit"
+              exit 0
+            fi
+            echo "Attempt $attempt: got '${commit:-no answer}', waiting for $EXPECTED"
+            sleep 10
+          done
+          echo "::error::Production is not running the deployed commit."
+          exit 1
