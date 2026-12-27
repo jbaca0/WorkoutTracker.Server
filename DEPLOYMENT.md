@@ -1,5 +1,10 @@
 # Deployment
 
+| Environment | App Service | Status |
+| --- | --- | --- |
+| Dev | `WorkoutTracker-Server`, in resource group `WorkoutTracker-Dev` | Running |
+| Production | Not created yet | **Promote to production** fails until it exists and the `PROD_` values below are set |
+
 ## How a change reaches production
 
 1. Open a pull request into `master`. GitHub builds and tests it. Nothing deploys.
@@ -35,12 +40,15 @@ federated credential for `repo:jbaca0/WorkoutTracker.Server:ref:refs/heads/maste
 
 ## App Service settings
 
-| Setting | Dev | Production |
-| --- | --- | --- |
-| `ASPNETCORE_ENVIRONMENT` | `Staging` | Not needed (defaults to `Production`) |
-| `ConnectionStrings__DefaultConnection` | `Data Source=/home/WorkoutTracker.db;Foreign Keys=True` | Not needed (set in `appsettings.Production.json`) |
-| `Jwt__Secret` | Its own value, at least 32 bytes | Its own value, at least 32 bytes |
-| `AdminSeed__Email`, `AdminSeed__Password` | Its own values | Its own values |
+| Setting | Value |
+| --- | --- |
+| `Jwt__Secret` | At least 32 bytes, different in each environment |
+| `AdminSeed__Email`, `AdminSeed__Password` | The admin account to create at startup. Without them, none is created |
+
+Neither app sets `ASPNETCORE_ENVIRONMENT`, so both run as `Production` and read the database path
+`/home/WorkoutTracker.db` from `appsettings.Production.json`. If dev is ever switched to `Staging`,
+set `ConnectionStrings__DefaultConnection` to that path too. Otherwise the database would sit in the
+app folder, where a deploy could affect it.
 
 Never share `Jwt__Secret` between environments: a login from dev would then work on production. The
 server refuses to start without it.
