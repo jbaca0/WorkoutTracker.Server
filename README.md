@@ -73,8 +73,9 @@ authorization rules against an in-memory database.
 
 ## Deployment
 
-Pushing to `master` builds and deploys to Azure App Service via
-`.github/workflows/master_workouttracker-server.yml`, authenticating with OIDC. The
-workflow runs no test gate, so a merge to `master` is a live deploy. Production keeps its
-SQLite file at `/home/WorkoutTracker.db`, on the persistent share above `site/wwwroot`, so
-deploys do not touch data.
+Merging to `master` builds, tests and deploys to a dev App Service. Production is released by
+running the **Promote to production** workflow, which deploys the same saved build. Both
+authenticate with OIDC. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+Each environment keeps its SQLite file at `/home/WorkoutTracker.db`, on the persistent share above
+`site/wwwroot`, so deploys do not touch data.
