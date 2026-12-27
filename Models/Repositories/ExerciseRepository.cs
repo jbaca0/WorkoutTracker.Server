@@ -41,11 +41,12 @@ public class ExerciseRepository
         return latestExercises.Select(DomainObjects.Exercise.FromModel).ToList();
     }
 
-    public async Task<(decimal weight, int reps)?> GetBestSetByEpleyAsync(Guid userId, Guid exerciseInfoId)
+    public async Task<(decimal weight, int reps)?> GetBestSetByEpleyAsync(Guid userId, Guid exerciseInfoId, Guid? excludeWorkoutId = null)
     {
         var sets = await dbContext.Sets
             .Where(s => s.Exercise.ExerciseInfoId == exerciseInfoId)
             .Where(s => s.Exercise.Workout.UserId == userId)
+            .Where(s => excludeWorkoutId == null || s.Exercise.WorkoutId != excludeWorkoutId)
             .Select(s => new { s.Weight, s.Reps })
             .ToListAsync();
 

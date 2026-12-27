@@ -41,7 +41,7 @@ public class UserExerciseInfoService
         var result = new List<UserExerciseInfo>();
         foreach (var ei in exerciseInfos)
         {
-            var bestSet = await exerciseRepository.GetBestSetByEpleyAsync(userId.Value, ei.Id);
+            var bestSet = await exerciseRepository.GetBestSetByEpleyAsync(userId.Value, ei.Id, excludeWorkoutId);
             var latestExercise = latestByInfoId.TryGetValue(ei.Id, out var le) ? le : null;
 
             ExerciseTarget? target = null;

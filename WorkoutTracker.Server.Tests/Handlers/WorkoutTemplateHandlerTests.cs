@@ -418,7 +418,7 @@ public class WorkoutTemplateHandlerTests
         info.target.Should().BeNull();
     }
 
-    // Failing on purpose: see jbaca0/WorkoutTracker.Server#15.
+    // Regression test for jbaca0/WorkoutTracker.Server#15.
     [Fact]
     public async Task StartWorkoutFromTemplate_WithNoHistory_ReportsNoBestSet()
     {
@@ -439,10 +439,8 @@ public class WorkoutTemplateHandlerTests
         var info = ok.Value!.userExerciseInfos.Should().ContainSingle().Subject;
 
         // The user has never performed this exercise, so there is no best set to report.
-        // The handler saves the new workout's blank Weight = 0 sets before asking for one,
-        // and GetBestSetByEpleyAsync takes no excludeWorkoutId the way
-        // GetLatestExercisesForUserAsync does, so it counts the sets it just created and
-        // answers 0 x 5 reps.
+        // The handler saves the new workout's blank Weight = 0 sets first, and those must
+        // not be counted.
         info.bestSetWeight.Should().BeNull();
         info.bestSetReps.Should().BeNull();
     }

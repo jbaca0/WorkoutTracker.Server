@@ -1,0 +1,82 @@
+# Pull request into master: build and test only.
+# Push to master:           build and test, save the build, deploy it to dev.
+#
+# Production is never touched here. See promote-production.yml and DEPLOYMENT.md.
+
+name: Build, test and deploy to dev
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.x'
+
+      - name: Build
+        run: dotnet build WorkoutTracker.Server.sln --configuration Release
+
+      # A failing test stops everything below, so a broken build is never saved.
+      - name: Test
+        run: dotnet test WorkoutTracker.Server.sln --configuration Release --no-build
+
+      # UseAppHost=false makes web.config start the app with `dotnet`. The App
+      # Service runs Windows, so an executable built on this Linux runner would not run.
+      - name: Publish
+        if: github.event_name == 'push'
+        run: dotnet publish WorkoutTracker.Server.csproj --configuration Release --output ./publish -p:UseAppHost=false
+
+      - name: Save the build
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: ./publish
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  deploy-dev:
+    name: Deploy to dev
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-dev
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: server
+          path: ./publish
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.DEV_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.DEV_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.DEV_AZURE_SUBSCRIPTION_ID }}
+
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.DEV_AZURE_WEBAPP_NAME }}
+          package: ./publish
+
+      # A deploy can succeed while the app fails to start, so ask the app itself.
+      - name: Check that dev is up
+        env:
+          APP_URL: ${{ vars.DEV_APP_URL }}
+        run: curl --fail --silent --show-error --max-time 60 --retry 8 --retry-delay 10 --retry-all-errors "$APP_URL/monitoring/status"
