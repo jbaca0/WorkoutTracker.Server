@@ -110,4 +110,29 @@ public class ExerciseRepositoryTests
         result.Should().HaveCount(2);
         result.Select(e => e.ExerciseInfo.Id).Should().BeEquivalentTo(new[] { exerciseInfoId1, exerciseInfoId2 });
     }
+
+    [Fact]
+    public async Task GetBestSetByEpleyAsync_WithExcludedWorkout_UsesOnlyOtherWorkouts()
+    {
+        var dbContext = DbContextFactory.CreateInMemory();
+        var userId = Guid.NewGuid();
+        var exerciseInfo = new Models.ExerciseInfo { Id = Guid.NewGuid(), Name = "Bench Press", SecondaryMuscleGroupsJson = "[]" };
+        dbContext.ExerciseInfos.Add(exerciseInfo);
+
+        var earlierWorkout = new Models.Workout { Id = Guid.NewGuid(), UserId = userId, AddDateTime = DateTime.UtcNow.AddDays(-7) };
+        var excludedWorkout = new Models.Workout { Id = Guid.NewGuid(), UserId = userId, AddDateTime = DateTime.UtcNow };
+        dbContext.Workouts.AddRange(earlierWorkout, excludedWorkout);
+
+        var earlierExercise = new Models.Exercise { Id = Guid.NewGuid(), WorkoutId = earlierWorkout.Id, ExerciseInfoId = exerciseInfo.Id };
+        var excludedExercise = new Models.Exercise { Id = Guid.NewGuid(), WorkoutId = excludedWorkout.Id, ExerciseInfoId = exerciseInfo.Id };
+        earlierExercise.Sets.Add(new Models.Set { Id = Guid.NewGuid(), ExerciseId = earlierExercise.Id, Reps = 5, Weight = 185m });
+        excludedExercise.Sets.Add(new Models.Set { Id = Guid.NewGuid(), ExerciseId = excludedExercise.Id, Reps = 5, Weight = 225m });
+        dbContext.Exercises.AddRange(earlierExercise, excludedExercise);
+        await dbContext.SaveChangesAsync();
+
+        var repo = new ExerciseRepository(dbContext);
+
+        (await repo.GetBestSetByEpleyAsync(userId, exerciseInfo.Id)).Should().Be((225m, 5));
+        (await repo.GetBestSetByEpleyAsync(userId, exerciseInfo.Id, excludedWorkout.Id)).Should().Be((185m, 5));
+    }
 }
