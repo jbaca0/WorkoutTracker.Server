@@ -8,6 +8,7 @@ public class Feedback
     public const int MaxBodyLength = 2000;
     public const int MaxContextFieldLength = 128;
     public const int MaxContextJsonLength = 4000;
+    public const int MaxDismissReasonLength = 500;
 
     public Guid Id { get; set; }
     public Guid UserId { get; set; }
