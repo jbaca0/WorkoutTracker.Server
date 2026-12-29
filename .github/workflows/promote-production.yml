@@ -1,0 +1,110 @@
+# Run by hand: Actions -> Promote to production -> Run workflow.
+# Deploys the build saved by an earlier dev run. Nothing is rebuilt.
+
+name: Promote to production
+run-name: "Promote run #${{ inputs.run_number }} to production"
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_number:
+        description: 'Number of the "Build, test and deploy to dev" run to release, e.g. 12'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-production
+
+jobs:
+  check:
+    name: Check the chosen run
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.find.outputs.run_id }}
+      commit: ${{ steps.find.outputs.commit }}
+    steps:
+      - name: Find the run and confirm it reached dev
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ inputs.run_number }}
+        run: |
+          set -euo pipefail
+          number="${RUN_NUMBER#\#}"
+          if ! [[ "$number" =~ ^[0-9]+$ ]]; then
+            echo "::error::Enter a run number such as 12."
+            exit 1
+          fi
+
+          # Only pushes to master count, so a pull request run can never match.
+          run_id=$(gh api --paginate \
+            "repos/$REPO/actions/workflows/deploy-dev.yml/runs?branch=master&event=push&per_page=100" \
+            --jq ".workflow_runs[] | select(.run_number == $number) | .id")
+          if [ -z "$run_id" ]; then
+            echo "::error::Run #$number is not a push to master in the dev workflow."
+            exit 1
+          fi
+
+          # The dev job needs the build job, so its success means the tests passed too.
+          result=$(gh api "repos/$REPO/actions/runs/$run_id/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "Deploy to dev") | .conclusion')
+          if [ "$result" != "success" ]; then
+            echo "::error::Run #$number did not deploy to dev successfully (result: ${result:-none})."
+            exit 1
+          fi
+
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "commit=$(gh api "repos/$REPO/actions/runs/$run_id" --jq .head_sha)" >> "$GITHUB_OUTPUT"
+          gh api "repos/$REPO/actions/runs/$run_id" \
+            --jq '"Releasing [run #\(.run_number)](\(.html_url)), commit `\(.head_sha[0:7])`"' >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-production:
+    name: Deploy to production
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: server
+          path: ./publish
+          run-id: ${{ needs.check.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.PROD_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.PROD_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.PROD_AZURE_SUBSCRIPTION_ID }}
+
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.PROD_AZURE_WEBAPP_NAME }}
+          package: ./publish
+
+      # A deploy can succeed while the app fails to start or the old version is still
+      # answering, so wait until the app reports the commit that was just deployed.
+      - name: Check that production runs this commit
+        env:
+          APP_URL: ${{ vars.PROD_APP_URL }}
+          EXPECTED: ${{ needs.check.outputs.commit }}
+        run: |
+          for attempt in $(seq 15); do
+            commit=$(curl -sf --max-time 60 "$APP_URL/monitoring/status" | jq -r '.commit // "none"') || commit=""
+            if [ "$commit" = "$EXPECTED" ]; then
+              echo "Production is running $commit"
+              exit 0
+            fi
+            echo "Attempt $attempt: got '${commit:-no answer}', waiting for $EXPECTED"
+            sleep 10
+          done
+          echo "::error::Production is not running the deployed commit."
+          exit 1
