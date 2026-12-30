@@ -125,5 +125,6 @@ app.MapAdminRoutes();
 app.MapWorkoutTemplateRoutes();
 app.MapWorkoutPlanRoutes();
 app.MapExerciseGoalRoutes();
+app.MapFeedbackRoutes();
 
 app.Run();
