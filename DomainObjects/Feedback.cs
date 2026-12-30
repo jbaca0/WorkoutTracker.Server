@@ -31,7 +31,8 @@ public class Feedback
             Platform = model.Platform,
             OsVersion = model.OsVersion,
             ContextJson = model.ContextJson,
-            CreatedAt = model.CreatedAt,
+            // SQLite drops the kind. Without it the API sends no "Z" and browsers read UTC as local time.
+            CreatedAt = DateTime.SpecifyKind(model.CreatedAt, DateTimeKind.Utc),
             Status = model.Status,
             DismissReason = model.DismissReason
         };
@@ -90,6 +91,24 @@ public class Feedback
             osVersion = OsVersion,
             createdAt = CreatedAt,
             status = Status
+        };
+    }
+
+    public DataTransferObjects.Common.AdminFeedback ToAdminData(string? userEmail)
+    {
+        return new DataTransferObjects.Common.AdminFeedback
+        {
+            id = Id,
+            body = Body,
+            type = Type,
+            screen = Screen,
+            appVersion = AppVersion,
+            platform = Platform,
+            osVersion = OsVersion,
+            createdAt = CreatedAt,
+            status = Status,
+            userEmail = userEmail,
+            dismissReason = DismissReason
         };
     }
 
